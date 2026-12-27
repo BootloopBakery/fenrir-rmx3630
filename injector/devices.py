@@ -1022,6 +1022,22 @@ DEVICES = [
                 description='Force LK fastboot when Vol Down is held at boot',
             ),
 
+            # The preloader may pass boot tags 1 (META), 4 (factory) or 7
+            # (failed boot / unknown) in [0x51012024].  boot_mode_check()
+            # stores those tags and returns before it ever samples the
+            # Vol Down key, so a failure/retry boot ignores the key.  Enter
+            # the small early-check cave before get_boot_mode() so a held
+            # Vol Down wins over every tag; otherwise return to the stock
+            # tag handling.
+            'vol_down_early_fastboot_pivot': PatchStage(
+                'vol_down_early_fastboot_pivot',
+                pattern='00 e3 ff 97 08 1c 00 12 1f 05 00 71 55 08 00 b0',
+                replacement='3c 90 00 14 08 1c 00 12 1f 05 00 71 55 08 00 b0',
+                partition='lk',
+                match_mode=MatchMode.FIRST,
+                description='Jump to the early Vol Down check from boot_mode_check',
+            ),
+
             # Optional payload stages.  This device boots from UFS, so
             # platform_init() takes the ufs_init() branch and never calls
             # emmc_init().  Place the stages in the eMMC card-init code
@@ -1054,6 +1070,20 @@ DEVICES = [
                 0xFFFF000050F82AE0,  # seccfg_get_lock_state()
                 branch=True,
                 description='Bootloader lock-state spoof hook',
+            ),
+            # Early Vol Down check.  It lives at 0x2EBB0, after stage3 on
+            # both branches (stage3 ends at 0x2EBA6 on lock-spoof and at
+            # 0x2EB69 on main), so it does not depend on stage3's size or
+            # padding.  The 28-byte cave replaces the start of the dead
+            # eMMC HS200 tuning code and ends at 0x2EBCC, well inside the
+            # dead window.
+            'vol_down_early_fastboot_code': PatchStage(
+                'vol_down_early_fastboot_code',
+                pattern='08 53 00 b9 76 3e 00 b9 cd eb ff 97 e8 2b 40 b9 17 05 00 11 e1 23 00 91 e0 03 13 aa 64 ed ff 97',
+                replacement='8e 71 ff 97 80 00 00 36 35 07 00 b0 60 0c 80 52 ca 6f ff 17 bf 52 ff 97 bf 6f ff 17',
+                partition='lk',
+                match_mode=MatchMode.FIRST,
+                description='Early Vol Down check: force fastboot before preloader boot tags',
             ),
         },
         cert_bypass=CertBypass.OVERRIDE,
